@@ -207,21 +207,23 @@ def monitor_ip_status(
             )
 
             if ip_status is None:
-                logger.error("Could not query subnet IP status. Proceeding with caution.")
-                # You can choose to fail here or proceed
-                # For this example, we proceed but log the error
-            else:
-                logger.info(f"Subnet IP status: {ip_status}")
+                # Fail closed: cannot verify IP availability - block operation
+                raise IPAvailabilityError(
+                    "Could not query subnet IP status. "
+                    "Blocking resource creation for safety (fail-closed policy)."
+                )
 
-                # Check if sufficient IPs available
-                if ip_status.free_ips < min_free_ips:
-                    raise IPAvailabilityError(
-                        f"Insufficient free IPs in {ip_status.subnet_name}. "
-                        f"Required: {min_free_ips}, Available: {ip_status.free_ips}. "
-                        f"Utilization: {ip_status.utilization_percent:.1f}%"
-                    )
+            logger.info(f"Subnet IP status: {ip_status}")
 
-            # If we get here, proceed with the wrapped function
+            # Check if sufficient IPs available
+            if ip_status.free_ips < min_free_ips:
+                raise IPAvailabilityError(
+                    f"Insufficient free IPs in {ip_status.subnet_name}. "
+                    f"Required: {min_free_ips}, Available: {ip_status.free_ips}. "
+                    f"Utilization: {ip_status.utilization_percent:.1f}%"
+                )
+
+            # If we get here, IP availability verified - proceed with wrapped function
             result = func(*args, **kwargs)
             logger.info(f"Function {func.__name__} completed successfully")
             return result

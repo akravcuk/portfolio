@@ -119,15 +119,25 @@ def create_nic_impl(nic_name: str) -> dict:
     }
 
 
-# Apply the decorator with environment configuration
-if all([SUBSCRIPTION_ID, RESOURCE_GROUP, VNET_NAME, SUBNET_NAME]):
-    create_nic_impl = monitor_ip_status(
+# Apply the decorator - always enforce security gate, fail closed
+def _apply_decorator():
+    """Ensure decorator is always applied (fail-closed security pattern)."""
+    if not all([SUBSCRIPTION_ID, RESOURCE_GROUP, VNET_NAME, SUBNET_NAME]):
+        raise ValueError("Missing required config: SUBSCRIPTION_ID, RESOURCE_GROUP, VNET_NAME, SUBNET_NAME")
+    return monitor_ip_status(
         subscription_id=SUBSCRIPTION_ID,
         resource_group=RESOURCE_GROUP,
         vnet_name=VNET_NAME,
         subnet_name=SUBNET_NAME,
         min_free_ips=1
     )(create_nic_impl)
+
+try:
+    create_nic_impl = _apply_decorator()
+except ValueError as e:
+    logger.error(f"Security configuration error: {e}")
+    # Fail closed: raise on startup if config missing
+    raise
 
 
 @app.post("/create-nic", response_model=CreateNICResponse)
@@ -180,30 +190,7 @@ async def create_nic(request: CreateNICRequest):
         )
 
 
-@app.post("/create-nic-unsafe")
-async def create_nic_unsafe(request: CreateNICRequest):
-    """
-    Create a NIC WITHOUT IP availability check.
-
-    This endpoint bypasses the decorator. Use only for comparison or testing.
-    Demonstrates the difference between Solution 3 (with decorator) and
-    other approaches.
-    """
-    try:
-        result = create_nic_impl.__wrapped__(request.nic_name)
-
-        return CreateNICResponse(
-            status="success",
-            nic_name=request.nic_name,
-            message=f"NIC created (NO IP CHECK): {result['id']}"
-        )
-
-    except Exception as e:
-        logger.error(f"Error creating NIC: {e}", exc_info=True)
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to create NIC: {str(e)}"
-        )
+# Note: Removed unsafe endpoint - always enforce IP validation for security
 
 
 if __name__ == "__main__":
