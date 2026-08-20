@@ -7,10 +7,10 @@ param vnetAddressPrefix string = '10.0.0.0/16'
 param subnetAddressPrefix string = '10.0.1.0/24'
 param functionAppRuntimeVersion string = '4.0'
 
-var resourceNamePrefix = '${projectName}-${environment}'
-var vnetName = '${resourceNamePrefix}-vnet'
-var subnetName = '${resourceNamePrefix}-subnet'
-var storageAccountName = 'st${replace(resourceNamePrefix, '-', '')}${uniqueString(resourceGroup().id)}'
+var resourceNamePrefix = '${projectName}${environment}'
+var vnetName = '${projectName}-${environment}-vnet'
+var subnetName = '${projectName}-${environment}-subnet'
+var storageAccountName = 'st${take(replace(resourceNamePrefix, '-', ''), 18)}${take(uniqueString(resourceGroup().id), 4)}'
 var appServicePlanName = '${resourceNamePrefix}-asp'
 var functionAppName = '${resourceNamePrefix}-func'
 var eventGridTopicName = '${resourceNamePrefix}-topic'
@@ -22,10 +22,10 @@ resource managedIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-
   location: location
 }
 
-// Role Assignment: Reader at subscription scope for Activity Log access
+// Role Assignment: Reader at resource group scope for network access
 resource readerRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(subscription().id, managedIdentity.id, 'acdd72a7-3385-48ef-bd42-f606fba81ae7')
-  scope: subscription()
+  name: guid(resourceGroup().id, managedIdentity.id, 'acdd72a7-3385-48ef-bd42-f606fba81ae7')
+  scope: resourceGroup()
   properties: {
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'acdd72a7-3385-48ef-bd42-f606fba81ae7')
     principalId: managedIdentity.properties.principalId
