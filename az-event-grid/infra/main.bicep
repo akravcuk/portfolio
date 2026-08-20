@@ -171,6 +171,62 @@ resource eventGridTopic 'Microsoft.EventGrid/topics@2023-12-15-preview' = {
   }
 }
 
+// Event Grid subscription on subscription-level Activity events
+resource activityEventSubscription 'Microsoft.EventGrid/eventSubscriptions@2023-12-15-preview' = {
+  name: '${resourceNamePrefix}-activity-subscription'
+  properties: {
+    destination: {
+      endpointType: 'AzureFunction'
+      properties: {
+        resourceId: '${functionApp.id}/functions/MonitorIPUsage'
+        maxEventsPerBatch: 1
+        preferredBatchSizeInKilobytes: 64
+      }
+    }
+    filter: {
+      subjectBeginsWith: ''
+      subjectEndsWith: ''
+      includedEventTypes: [
+        'Microsoft.Resources.ResourceWriteSuccess'
+      ]
+      isSubjectCaseSensitive: false
+      advancedFilters: [
+        {
+          operatorType: 'StringContains'
+          key: 'data.resourceProvider'
+          values: [
+            'Microsoft.Network'
+          ]
+        }
+        {
+          operatorType: 'StringContains'
+          key: 'data.operationName'
+          values: [
+            'Microsoft.Network/networkInterfaces/write'
+            'Microsoft.Network/publicIPAddresses/write'
+          ]
+        }
+      ]
+    }
+    eventDeliverySchema: 'EventGridSchema'
+    retryPolicy: {
+      maxDeliveryAttempts: 30
+      eventTimeToLiveInMinutes: 1440
+    }
+  }
+}
+
+// Grant Function App access to Event Grid topic
+resource functionEventGridRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(eventGridTopic.id, functionApp.id, 'a4410be6-15e1-47e8-ba2c-81e213b6501c')
+  scope: eventGridTopic
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'a4410be6-15e1-47e8-ba2c-81e213b6501c')
+    principalId: managedIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
 // Subnet reference for output
 resource subnet 'Microsoft.Network/virtualNetworks/subnets@2023-04-01' existing = {
   name: '${vnet.name}/${subnetName}'

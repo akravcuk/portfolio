@@ -4,20 +4,24 @@ Monitor Azure VNet/Subnet IP address consumption with real-time Event Grid notif
 
 ## Architecture
 
+**Event-Driven (No Polling):**
+
 ```
-Azure Subscription
-├── VNet (10.0.0.0/16)
-│   └── Subnet (10.0.1.0/24)
-│       └── Resources (VMs, NICs, IPs)
-│
-├── Azure Function (Python 3.11)
-│   ├── Timer: Every 5 minutes
-│   ├── Query: Subnet IP state via Azure SDK
-│   └── Publish: Custom events to Event Grid
-│
-└── Event Grid Custom Topic
-    ├── Event Type: ipUsageChanged
-    └── Subscriptions: Webhook, Queue, Storage, etc.
+Azure Activity Log (Subscription-level)
+    ↓
+ResourceWriteSuccess for Microsoft.Network resources
+    ↓
+Event Grid Subscription (Activity log → Function trigger)
+    ↓
+Azure Function (instant execution)
+  1. Extract resource ID from event (NIC, IP, etc.)
+  2. Find subnet (if NIC, query its subnet)
+  3. Query subnet IP state via Azure SDK
+  4. Publish custom event
+    ↓
+Event Grid Custom Topic
+    ↓
+Event Subscriptions (webhook, queue, service bus, etc.)
 ```
 
 ## Prerequisites
@@ -43,7 +47,7 @@ bicep --version
 
 ## Deployment
 
-### 1. Clone and Navigate
+### 1. Navigate to Project
 
 ```bash
 cd /path/to/az-event-grid
@@ -99,7 +103,7 @@ az functionapp log tail --name ipmonitor-dev-func --resource-group ipmonitor-rg
 
 ## Testing
 
-### Option 1: Deploy a Test VM (Triggers IP Monitoring)
+### Option 1: Deploy a Test VM (Automatically Triggers Monitoring)
 
 ```bash
 RESOURCE_GROUP="ipmonitor-rg"
@@ -116,14 +120,21 @@ az vm create \
   --size Standard_B1s
 ```
 
-**Result:** Within 5 minutes, the Azure Function will detect the new NIC and publish an event to Event Grid.
+**Result:** Azure Function triggers instantly when the NIC is created, queries subnet IP usage, and publishes event to Event Grid. Check logs immediately:
 
-### Option 2: Manual Function Test via Portal
+```bash
+az functionapp log tail --name ipmonitor-dev-func --resource-group ipmonitor-rg
+```
 
-1. Navigate to Azure Portal → Function Apps → `ipmonitor-dev-func` → Functions
-2. Click "MonitorIPUsage" → "Code + Test"
-3. Click "Test/Run" → Run
-4. Check logs for output (should show IP usage metrics)
+### Option 2: Create NICs Directly
+
+```bash
+az network nic create \
+  --resource-group ipmonitor-rg \
+  --name test-nic-1 \
+  --vnet-name ipmonitor-dev-vnet \
+  --subnet ipmonitor-dev-subnet
+```
 
 ### Option 3: Query Event Grid Metrics
 
@@ -134,7 +145,7 @@ az eventgrid topic show \
   --resource-group ipmonitor-rg \
   --query properties
 
-# Expected output shows "publishedEventCount" increasing over time
+# Expected output shows "publishedEventCount" increasing
 ```
 
 ## Event Payload Example
@@ -221,10 +232,9 @@ az functionapp log tail --name ipmonitor-dev-func --resource-group ipmonitor-rg 
 
 ### No Events Published
 
-1. **Check Function Timer Trigger:**
+1. **Check Event Grid Subscription:**
    ```bash
-   az monitor metrics list-definitions \
-     --resource /subscriptions/{sub}/resourceGroups/ipmonitor-rg/providers/Microsoft.Web/sites/ipmonitor-dev-func
+   az eventgrid event-subscription list --source-resource-id /subscriptions/YOUR_SUB --output table
    ```
 
 2. **Verify Managed Identity Permissions:**
@@ -235,9 +245,20 @@ az functionapp log tail --name ipmonitor-dev-func --resource-group ipmonitor-rg 
      --output table
    ```
 
-3. **Manual Test:**
-   - Trigger function manually via Azure Portal
-   - Check Application Insights / Function Logs for errors
+3. **Check Function Logs for Errors:**
+   ```bash
+   az functionapp log tail --name ipmonitor-dev-func --resource-group ipmonitor-rg
+   ```
+
+4. **Test NIC Creation Manually:**
+   ```bash
+   # This should trigger the function immediately
+   az network nic create \
+     --resource-group ipmonitor-rg \
+     --name debug-nic \
+     --vnet-name ipmonitor-dev-vnet \
+     --subnet ipmonitor-dev-subnet
+   ```
 
 ### Event Grid Topic Not Receiving Events
 
@@ -254,35 +275,45 @@ az functionapp log tail --name ipmonitor-dev-func --resource-group ipmonitor-rg 
 
 ## Advanced Configuration
 
-### Change Monitor Interval
+### Monitor Multiple Subnets
 
-Edit `function-app/function_app.py`:
+Edit the Event Grid subscription filter in `infra/main.bicep` to accept multiple subnets (currently filters by operation type only):
 
-```python
-@app.timer_trigger(arg_name="myTimer", schedule="0 */10 * * * *")  # Every 10 minutes
+```bicep
+// In activityEventSubscription, add subnet-specific filter:
+{
+  operatorType: 'StringContains'
+  key: 'data.resourceId'
+  values: [
+    '/subnets/production-subnet/'
+    '/subnets/staging-subnet/'
+  ]
+}
 ```
 
-CRON format: `minute hour day-of-month month day-of-week`
+### Change Monitored Operations
 
-### Filter by Multiple Subnets
+Edit `infra/main.bicep` `activityEventSubscription` filter to monitor different operations:
 
-Extend `monitor_ip_usage.py` to accept comma-separated subnet IDs:
-
-```python
-SUBNET_IDS = os.getenv("SUBNET_IDS", "").split(",")
-for subnet_id in SUBNET_IDS:
-    ip_usage = get_subnet_ip_usage(subscription_id, subnet_id, credential)
-    publish_event(event_grid_endpoint, event_grid_key, ip_usage)
+```bicep
+"Microsoft.Network/virtualNetworks/subnets/write"
+"Microsoft.Network/networkInterfaces/write"
+"Microsoft.Network/publicIPAddresses/write"
+"Microsoft.Network/virtualMachines/write"
 ```
 
-### Add Custom Event Data
+### Filter by Resource Group
 
-Edit `monitor_ip_usage.py` → `publish_event()` function to include additional fields:
+Add to Event Grid subscription filter in Bicep:
 
-```python
-"custom_field": "value",
-"vnet_id": vnet_id,
-"total_subnets": 5
+```bicep
+{
+  operatorType: 'StringContains'
+  key: 'data.resourceGroupName'
+  values: [
+    'ipmonitor-rg'
+  ]
+}
 ```
 
 ## Cost Estimation (Monthly)
@@ -312,12 +343,14 @@ az group delete --name ipmonitor-rg --yes --no-wait
 - HTTPS-only Function App
 - Event Grid Basic tier (TLS encrypted)
 - No secrets stored in code
+- Event-driven (no continuous polling)
 
 ⚠️ **Recommendations:**
 - Enable Key Vault for Event Grid topic key rotation
 - Configure Private Endpoints for Function App if using private networks
 - Enable audit logging via Azure Monitor
 - Set up budget alerts for cost monitoring
+- Restrict Event Grid subscription to specific resource groups
 
 ## Support & Next Steps
 

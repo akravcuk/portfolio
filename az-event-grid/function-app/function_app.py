@@ -1,9 +1,10 @@
 import azure.functions as func
 from monitor_ip_usage import monitor_ip_usage
+import json
 
 app = func.FunctionApp()
 
 @app.function_name("MonitorIPUsage")
-@app.timer_trigger(arg_name="myTimer", schedule="0 */5 * * * *")
-def timer_trigger(myTimer: func.TimerRequest) -> None:
-    monitor_ip_usage(myTimer)
+@app.event_grid_trigger(arg_name="azdoc")
+def event_grid_trigger(azdoc: func.EventGridEvent) -> None:
+    monitor_ip_usage(azdoc)

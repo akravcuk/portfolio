@@ -67,9 +67,10 @@ az functionapp log tail --name ipmonitor-dev-func --resource-group ipmonitor-rg
 
 Expected: Function logs show it's running and ready.
 
-## Step 5: Trigger Monitoring
+## Step 5: Trigger Monitoring (Automatically on Deployment)
 
-**Option A: Deploy a test VM (recommended)**
+Deploy a test VM or NIC — the function triggers **instantly**:
+
 ```bash
 az vm create \
   --resource-group ipmonitor-rg \
@@ -81,13 +82,28 @@ az vm create \
   --size Standard_B1s
 ```
 
-**Option B: Trigger function manually**
+Or create a NIC directly:
 ```bash
-curl -X POST http://localhost:7071/admin/functions/MonitorIPUsage
-# Or via Azure Portal > Function App > MonitorIPUsage > Test/Run
+az network nic create \
+  --resource-group ipmonitor-rg \
+  --name test-nic-1 \
+  --vnet-name ipmonitor-dev-vnet \
+  --subnet ipmonitor-dev-subnet
 ```
 
-## Step 6: Verify Events (Wait 5 min)
+## Step 6: Verify Events (Immediate)
+
+Check Function App logs immediately:
+
+```bash
+az functionapp log tail --name ipmonitor-dev-func --resource-group ipmonitor-rg
+```
+
+Expected output:
+```
+[2026-08-20T08:30:00.123Z] Processing deployment event for resource: /subscriptions/.../networkInterfaces/test-nic-1
+[2026-08-20T08:30:00.456Z] Published event: {'subnet_id': '...', 'used_ips': 1, 'free_ips': 250, 'utilization_percent': 0.4, ...}
+```
 
 Check Event Grid topic received events:
 
@@ -98,7 +114,7 @@ az eventgrid topic show \
   --query properties
 ```
 
-Look for `"publishedEventCount": 1` (or higher if triggered multiple times).
+Look for `"publishedEventCount": 1` (or higher).
 
 ## What Just Happened
 

@@ -12,21 +12,36 @@ from azure.core.credentials import AzureKeyCredential
 
 logger = logging.getLogger("MonitorIPUsage")
 
-def monitor_ip_usage(myTimer: func.TimerRequest) -> None:
+def monitor_ip_usage(event: func.EventGridEvent) -> None:
     try:
         # Configuration
         subscription_id = os.getenv("SUBSCRIPTION_ID")
-        resource_group = os.getenv("RESOURCE_GROUP")
-        subnet_id = os.getenv("SUBNET_ID")
         event_grid_endpoint = os.getenv("EVENT_GRID_TOPIC_ENDPOINT")
         event_grid_key = os.getenv("EVENT_GRID_TOPIC_KEY")
         client_id = os.getenv("AZURE_CLIENT_ID")
 
-        if not all([subscription_id, resource_group, subnet_id, event_grid_endpoint, event_grid_key]):
+        if not all([subscription_id, event_grid_endpoint, event_grid_key]):
             logger.error("Missing required environment variables")
             return
 
-        # Get credentials
+        # Extract resource info from incoming event
+        event_data = event.get_json()
+        resource_id = event_data.get("resourceId", "")
+
+        if not resource_id:
+            logger.warning(f"No resourceId in event: {event_data}")
+            return
+
+        # Extract subnet ID from the resource that triggered the event
+        resource_type = extract_subnet_id(resource_id)
+
+        if not resource_type:
+            logger.debug(f"Event not for subnet-related resource: {resource_id}")
+            return
+
+        logger.info(f"Processing deployment event for resource: {resource_id}")
+
+        # Get credentials first (needed for NIC lookup)
         try:
             if client_id:
                 credential = ManagedIdentityCredential(client_id=client_id)
@@ -35,6 +50,15 @@ def monitor_ip_usage(myTimer: func.TimerRequest) -> None:
         except Exception as e:
             logger.error(f"Failed to get credential: {e}")
             return
+
+        # If resource is a NIC, get its subnet
+        if "/networkInterfaces/" in resource_id:
+            subnet_id = get_subnet_from_nic(subscription_id, resource_id, credential)
+            if not subnet_id:
+                logger.warning(f"Could not find subnet for NIC: {resource_id}")
+                return
+        else:
+            subnet_id = resource_id
 
         # Get subnet IP usage
         ip_usage = get_subnet_ip_usage(subscription_id, subnet_id, credential)
@@ -48,6 +72,44 @@ def monitor_ip_usage(myTimer: func.TimerRequest) -> None:
 
     except Exception as e:
         logger.error(f"Error in monitor_ip_usage: {e}", exc_info=True)
+
+def extract_subnet_id(resource_id: str) -> Optional[str]:
+    """
+    Extract subnet ID from various resource types (NIC, IP, VM).
+
+    Examples:
+    - NIC: /subscriptions/.../networkInterfaces/my-nic
+    - IP: /subscriptions/.../publicIPAddresses/my-ip
+    - Subnet: /subscriptions/.../virtualNetworks/vnet/subnets/subnet
+
+    For NIC/IP, we need to query to find the subnet. For subnet itself, return as-is.
+    """
+    if "/subnets/" in resource_id:
+        return resource_id
+    elif "/networkInterfaces/" in resource_id:
+        return resource_id  # Will query NIC details to find subnet
+    elif "/publicIPAddresses/" in resource_id:
+        return resource_id  # May be associated with NIC
+    else:
+        return None
+
+def get_subnet_from_nic(subscription_id: str, nic_id: str, credential) -> Optional[str]:
+    """
+    Query a NIC to find which subnet it belongs to.
+    """
+    try:
+        network_client = NetworkManagementClient(credential, subscription_id)
+        parts = nic_id.split('/')
+        resource_group = parts[4]
+        nic_name = parts[8]
+
+        nic = network_client.network_interfaces.get(resource_group, nic_name)
+        if nic.ip_configurations and nic.ip_configurations[0].subnet:
+            return nic.ip_configurations[0].subnet.id
+        return None
+    except Exception as e:
+        logger.error(f"Error getting subnet from NIC {nic_id}: {e}")
+        return None
 
 def get_subnet_ip_usage(subscription_id: str, subnet_id: str, credential) -> Optional[Dict[str, Any]]:
     """
