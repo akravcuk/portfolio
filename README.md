@@ -1,10 +1,10 @@
-# portfolio
+# Portfolio
 
+## Architecture
 
-# architecture
-1.
-Add a side-car nginx container to act as a reverse-proxy to prove the access to the static content of php application assets. The dynamic part is done with php-fpm
+1. **Nginx Sidecar Container** - Deploy a sidecar nginx container as a reverse proxy to manage static content delivery for PHP application assets, while PHP-FPM handles dynamic request processing.
 
-2. Blue-green EKS cluster solution to keep baseline up-to date and implement short service windows, safe roll-back
+2. **Blue-Green EKS Deployment** - Implement a blue-green cluster solution on EKS to maintain baseline stability, minimize service windows, and enable safe rollback capabilities.
 
-3. Create helm configuration of newcore dss 
+3. **Helm Configuration for NewCore DSS** - Create and maintain comprehensive Helm chart configuration for the NewCore DSS deployment.
+
