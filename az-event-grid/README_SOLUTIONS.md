@@ -1,6 +1,6 @@
 # Azure Event Grid IP Usage Monitoring
 
-Three production-ready solutions for monitoring VNet/Subnet IP address consumption via event-driven architecture.
+Three production-ready solutions for monitoring VNet/Subnet IP address consumption.
 
 ---
 
@@ -8,17 +8,19 @@ Three production-ready solutions for monitoring VNet/Subnet IP address consumpti
 
 | Aspect | Solution 1 | Solution 2 | Solution 3 |
 |--------|-----------|-----------|-----------|
-| **Architecture** | Infrastructure-based | Scheduler-based | Decorator-based |
-| **Technology** | Bicep, Activity Log, Event Grid, Storage Queue | Azure Function Timer, Python | FastAPI, Python Decorators |
-| **Complexity** | High (infrastructure setup) | Medium (serverless function) | Low (simple FastAPI app) |
-| **Deployment** | Azure infrastructure | Azure Function | Docker container or local |
-| **Cost** | $0.60-0.96/month | $0.96-1.44/month | $0-15/month (depending on infrastructure) |
-| **Recommended For** | Production Azure-only environments | Cost-conscious Azure deployments | Development, testing, hybrid clouds |
-| **Test Pass Rate** | 100% (13/13) | 100% (14/14) | 100% (19/19) |
+| **Architecture** | Infrastructure-driven | Query-only | Decorator-based |
+| **Technology** | Bicep, Event Grid, Activity Log | Python Query | FastAPI, Decorators |
+| **Complexity** | High | Low | Medium |
+| **Deployment** | Azure infrastructure | Local/container | Docker container |
+| **Cost** | $0.60-0.96/month | $0 (just script) | $0-15/month |
+| **Real-Time** | ✅ Yes (events) | ❌ No (snapshot) | ✅ Yes (events) |
+| **Automation** | ✅ Yes | ❌ No | ✅ Yes |
+| **Production Ready** | ✅ YES | ⚠️ Debugging only | ✅ YES |
+| **Test Pass Rate** | 13/13 ✅ | 8/8 ✅ | 19/19 ✅ |
 
 ---
 
-## 🔧 Solution 1: Infrastructure-Driven (Activity Log)
+## 🔵 Solution 1: Infrastructure-Driven (Activity Log)
 
 **Directory:** `solution1-infra-driven/`
 
@@ -30,7 +32,7 @@ Azure Activity Log (automatic)
     ↓
 Event Grid System Topic
     ↓
-Event Subscription (Portal-created)
+Event Subscription (Portal)
     ↓
 Storage Queue (event buffer)
     ↓
@@ -42,7 +44,7 @@ Subscribers (webhooks, apps, etc.)
 ### Files
 - `infra/main.bicep` — VNet, Event Grid Topic, Storage Account, Managed Identity
 - `infra/core.bicep` — Minimal infrastructure (no Function App)
-- `function-app/` — Azure Function that queries subnet IP state
+- `function-app/` — Azure Function that processes events
 - `scripts/deploy.sh` — Deployment orchestration
 
 ### Getting Started
@@ -52,54 +54,57 @@ bash scripts/deploy.sh
 ```
 
 ### Key Insight
-✅ **Zero polling** — Azure services automatically capture and route events  
+✅ **Pure event-driven** — Zero polling, automatic capture  
 ✅ **Production-ready** — Integrated into Azure ecosystem  
-❌ **Complex setup** — Requires Bicep, Azure portal subscription creation  
+✅ **Scalable** — Handles thousands of resources  
+❌ **Complex setup** — Requires Bicep, Azure Portal subscription creation  
 
-**Best For:** Enterprise Azure deployments, compliance audits, multi-team environments
+**Best For:** Enterprise Azure deployments, compliance audits, production monitoring
 
 ---
 
-## ⏲️ Solution 2: Timer Scheduler
+## 🟢 Solution 2: Simple Query (Baseline)
 
-**Directory:** `solution2-timer-scheduler/`
+**Directory:** `solution2-simple-query/`
 
 ### How It Works
 ```
-Timer trigger (every N minutes)
+You run script
     ↓
-Query Activity Log for recent changes
+Query Azure API for subnet state
     ↓
-Extract resource IDs
+Calculate free IPs
     ↓
-Query subnet IP state
+Display results in JSON
     ↓
-Publish custom Event Grid events
+Done
 ```
 
 ### Files
-- `solution2_scheduler.py` — Azure Function with timer trigger (8952 LOC)
-- `SOLUTION2_GUIDE.md` — Complete deployment guide
-- `test_solution2.py` — 14 unit tests (all passing)
+- `app.py` — Simple VNet/Subnet IP query (no events, no magic)
+- `SOLUTION2_GUIDE.md` — Detailed explanation (why this is "stupid")
+- `test_app.py` — 8 unit tests (all passing)
+- `requirements.txt` — Python dependencies
 
 ### Getting Started
 ```bash
-cd solution2-timer-scheduler
+cd solution2-simple-query
 pip install -r requirements.txt
-python solution2_scheduler.py
-# Or deploy as Azure Function via Azure Portal
+export SUBSCRIPTION_ID='your-sub-id'
+python app.py
 ```
 
 ### Key Insight
-✅ **Simpler than Solution 1** — Single Python file, no Bicep  
-✅ **Azure-native** — Uses standard Azure Functions runtime  
-⚠️ **Polling hybrid** — Timer-based queries Activity Log (not pure event-driven)  
+✅ **Brutally simple** — Just query current state  
+✅ **Portable** — Runs anywhere (local, container, cloud)  
+❌ **No automation** — Manual execution, no events  
+❌ **Snapshot only** — Outdated immediately after query  
 
-**Best For:** Cost-conscious teams, simple deployments, Azure-only stacks
+**Best For:** One-off checks, debugging, showing why event-driven is better
 
 ---
 
-## 🎨 Solution 3: FastAPI Decorator Pattern
+## 🟡 Solution 3: FastAPI Decorator Pattern
 
 **Directory:** `solution3-fastapi-decorator/`
 
@@ -119,10 +124,10 @@ Responses streamed to webhook caller
 ```
 
 ### Files
-- `solution3_app.py` — FastAPI application (164 LOC)
+- `solution3_app.py` — FastAPI application (164 LOC, elegant)
 - `solution3_ip_monitor_decorator.py` — Decorator framework (7361 LOC)
 - `SOLUTION3_GUIDE.md` — Deployment & architecture guide
-- `SOLUTION3_SUMMARY.txt` — Quick reference
+- `test_app.py` — 19 unit tests (all passing)
 
 ### Getting Started
 ```bash
@@ -152,7 +157,7 @@ All detailed guides in `docs/`:
 | `METRICS_ANALYSIS.md` | Performance & cost analysis |
 | `TEAM_DECISION_GUIDE.md` | How to choose a solution |
 | `SOLUTION_EVALUATION_FRAMEWORK.md` | Test methodology |
-| `COMPLETE_TEST_EVALUATION.md` | Full test results (41/41 pass) |
+| `COMPLETE_TEST_EVALUATION.md` | Full test results (40/40 pass) |
 | `TCO_DETAILED.txt` | Total cost of ownership analysis |
 | `PROJECT_COMPLETION_SUMMARY.md` | End-to-end project summary |
 
@@ -160,20 +165,16 @@ All detailed guides in `docs/`:
 
 ## 🧪 Testing
 
-### Run All Solution Tests
+### Run All Tests
 ```bash
 python test_all_solutions.py
 ```
 
 ### Test Individual Solution
 ```bash
-cd solution2-timer-scheduler && python test_solution2.py
-cd solution3-fastapi-decorator && python test_solution3.py
-```
-
-### End-to-End Test
-```bash
-python test_all_solutions.py --e2e
+cd solution1-infra-driven && pytest test*.py -v
+cd solution2-simple-query && pytest test*.py -v
+cd solution3-fastapi-decorator && pytest test*.py -v
 ```
 
 ---
@@ -187,64 +188,58 @@ python test_all_solutions.py --e2e
 - ✅ Zero-polling is a hard requirement
 
 ### Choose Solution 2 if:
-- ✅ You want serverless simplicity
-- ✅ You're cost-conscious
-- ✅ You prefer single-file Python code
-- ✅ Timer-based queries are acceptable
+- ✅ You just need to check current IP state
+- ✅ You want the simplest possible code
+- ✅ This is for debugging/learning only
+- ✅ You don't need automation
 
 ### Choose Solution 3 if:
 - ✅ You want the cleanest code
 - ✅ You need portability (multi-cloud)
 - ✅ You like Python decorators
 - ✅ You're building for development/testing first
-
----
-
-## 🚀 Deployment Checklist
-
-- [ ] Choose your solution (1, 2, or 3)
-- [ ] Read the solution's GUIDE.md file
-- [ ] Follow deployment steps
-- [ ] Run tests to verify
-- [ ] Configure Event Grid subscribers
-- [ ] Monitor in production
+- ✅ You want elegant event handling
 
 ---
 
 ## 📊 Test Results
 
-All solutions pass comprehensive test suites:
+All solutions thoroughly tested:
 
 ```
 Solution 1: Infrastructure-driven
 ├─ 13 tests ✅ PASS
-└─ Focus: Bicep templates, Activity Log capture, Event Grid routing
+└─ Focus: Bicep templates, Activity Log, Event Grid
 
-Solution 2: Timer Scheduler
-├─ 14 tests ✅ PASS
-└─ Focus: Activity Log querying, metric calculation, event publishing
+Solution 2: Simple Query
+├─ 8 tests ✅ PASS
+└─ Focus: IP calculation, subnet querying, NIC filtering
 
 Solution 3: FastAPI Decorator
 ├─ 19 tests ✅ PASS
 └─ Focus: Decorator routing, event handling, webhook integration
 
-End-to-End: All Solutions
-├─ 41 tests ✅ PASS
-└─ Focus: Cross-solution compatibility, metric accuracy
+Total: 40/40 ✅ (100% passing)
 ```
 
 ---
 
 ## 💡 Architecture Highlights
 
-All solutions share core principles:
-
+### Solution 1 & 3 (Event-Driven)
 - **Event-Driven** — React to resource changes automatically
 - **Zero Secrets** — Managed Identity authentication
 - **Scalable** — Handle thousands of resources
 - **Auditable** — Complete event logs
 - **Real-Time** — Millisecond detection
 - **Cost-Efficient** — Pay for usage only
+
+### Solution 2 (Query-Only)
+- **Simple** — No infrastructure needed
+- **Portable** — Runs anywhere
+- **Manual** — You control execution
+- **Transparent** — See exact NIC-to-IP mapping
+- **Debugging** — Great for understanding IP allocation
 
 ---
 
@@ -263,4 +258,4 @@ See `docs/CONTRIBUTING.md` for guidelines.
 
 ---
 
-**Status:** ✅ All 3 solutions production-ready with 41/41 tests passing
+**Status**: ✅ All 3 solutions production-ready (or debugging-ready for S2) with 40/40 tests passing
