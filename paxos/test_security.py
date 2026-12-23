@@ -64,6 +64,47 @@ class RaftSenderTests(unittest.TestCase):
                 srv.server_close()
 
 
+class RaftFieldTests(unittest.TestCase):
+    """The sender check must read the same field the handler uses."""
+
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory()
+        self.srv, _ = serve(0, os.path.join(self._dir.name, "snap.json"))
+        self.srv.raft = RaftNode("n1", {"n2": "http://127.0.0.1:1"})
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        self._dir.cleanup()
+
+    def _post(self, path, payload):
+        conn = http.client.HTTPConnection("127.0.0.1", self.srv.server_address[1])
+        conn.request("POST", path, body=json.dumps(payload),
+                     headers={"Content-Type": "application/json"})
+        status = conn.getresponse().status
+        conn.close()
+        return status
+
+    def test_append_entries_checks_leader_id_not_candidate_id(self):
+        # A known candidate_id must not authorize an unknown leader_id.
+        status = self._post("/raft/append_entries", {
+            "term": 1, "candidate_id": "n2", "leader_id": "intruder",
+            "prev_log_index": 0, "prev_log_term": 0, "entries": [], "leader_commit": 0})
+        self.assertEqual(status, 403)
+
+    def test_vote_checks_candidate_id_not_leader_id(self):
+        status = self._post("/raft/request_vote", {
+            "term": 1, "leader_id": "n2", "candidate_id": "intruder",
+            "last_log_index": 0, "last_log_term": 0})
+        self.assertEqual(status, 403)
+
+    def test_non_string_sender_is_rejected(self):
+        status = self._post("/raft/request_vote", {
+            "term": 1, "candidate_id": ["n2"], "last_log_index": 0, "last_log_term": 0})
+        self.assertEqual(status, 403)
+
+
 class SnapshotRaceTests(unittest.TestCase):
     def test_concurrent_snapshots_leave_a_valid_file(self):
         store = KVStore()

@@ -92,8 +92,10 @@ def make_handler(store, snapshot_path):
                 return self._send(404)
             length = int(self.headers.get("Content-Length", 0))
             payload = json.loads(self.rfile.read(length))
-            sender = payload.get("candidate_id") or payload.get("leader_id")
-            if sender not in raft.peers:          # only configured cluster members may vote or replicate
+            # Check the same field the handler will use for this endpoint.
+            field = "candidate_id" if self.path == "/raft/request_vote" else "leader_id"
+            sender = payload.get(field)
+            if not isinstance(sender, str) or sender not in raft.peers:   # only configured members
                 return self._send(403)
             if self.path == "/raft/request_vote":
                 reply = raft.handle_request_vote(payload)
