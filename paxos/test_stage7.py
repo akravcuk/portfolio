@@ -29,9 +29,11 @@ class RestoreTests(unittest.TestCase):
             root = os.path.join(d, "restored")
             restore_cluster(sink, root, ("n1", "n2", "n3"))
             second = Cluster(root=root)
-            self.addCleanup(second.close)
-            self.assertTrue(wait_until(lambda: len(second.leaders()) == 1))
-            self.assertTrue(wait_until(lambda: all(s.get("k") == "3" for s in second.alive_stores())))
+            try:
+                self.assertTrue(wait_until(lambda: len(second.leaders()) == 1))
+                self.assertTrue(wait_until(lambda: all(s.get("k") == "3" for s in second.alive_stores())))
+            finally:
+                second.close()   # inside the with block: the folder must outlive the nodes
 
     def test_restored_cluster_accepts_new_writes(self):
         # Without a log base, new entries would get indexes that the restored
@@ -48,10 +50,12 @@ class RestoreTests(unittest.TestCase):
             root = os.path.join(d, "restored")
             restore_cluster(sink, root, ("n1", "n2", "n3"))
             second = Cluster(root=root)
-            self.addCleanup(second.close)
-            wait_until(lambda: len(second.leaders()) == 1)
-            second.leaders()[0].propose(put("k", "2"))
-            self.assertTrue(wait_until(lambda: all(s.get("k") == "2" for s in second.alive_stores())))
+            try:
+                wait_until(lambda: len(second.leaders()) == 1)
+                second.leaders()[0].propose(put("k", "2"))
+                self.assertTrue(wait_until(lambda: all(s.get("k") == "2" for s in second.alive_stores())))
+            finally:
+                second.close()
 
 
 class SeedTests(unittest.TestCase):

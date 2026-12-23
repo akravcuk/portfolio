@@ -5,13 +5,17 @@ commits them. `submit` is only used in single-node mode (no RaftNode).
 """
 import json
 import os
+import tempfile
 import threading
 
 
 def write_json_atomic(path, payload):
-    """Write JSON via temp file + fsync + rename: a crash leaves the old file or the new one, never half of one."""
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
+    """Write JSON via a unique temp file + fsync + rename: a crash leaves the old file or the new one, never half of one.
+
+    The temp name is unique per call, so concurrent writers never share a file.
+    """
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".", suffix=".tmp")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(payload, f)
         f.flush()
         os.fsync(f.fileno())
@@ -24,6 +28,7 @@ class KVStore:
         self._last_applied = 0
         self._last_term = 0
         self._lock = threading.Lock()
+        self._snapshot_lock = threading.Lock()   # serializes snapshot writes: an older one cannot overwrite a newer one
 
     def submit(self, command):
         """Single-node mode: apply a command at the next index and return that index."""
@@ -69,7 +74,9 @@ class KVStore:
             self._last_term = payload.get("last_term", 0)
 
     def save_snapshot(self, path):
-        write_json_atomic(path, self.to_payload())
+        with self._snapshot_lock:
+            # The payload is taken inside the lock, so later writes never hold older state.
+            write_json_atomic(path, self.to_payload())
 
     def load_snapshot(self, path):
         with open(path, encoding="utf-8") as f:

@@ -87,10 +87,14 @@ class RaftNode:
     # ---- lifecycle -------------------------------------------------------
 
     def start(self):
-        threading.Thread(target=self._run, daemon=True).start()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
 
     def stop(self):
+        """Stop the ticker and wait for it, so no disk write happens after stop returns."""
         self._stop.set()
+        if getattr(self, "_thread", None) is not None:
+            self._thread.join(timeout=2)
 
     def _run(self):
         while not self._stop.is_set():

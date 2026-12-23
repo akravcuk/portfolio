@@ -50,7 +50,7 @@ Stdlib only for the core. `azure-storage-blob` is needed only for the Azure back
 - **Timeouts are ambiguous.** `PUT` that returns `504` may still commit. Retry only idempotent operations (`put`, `delete`).
 - **Backup loses recent writes.** RPO equals the export interval. Writes after the last export are lost in a disaster.
 - **No membership changes, no log compaction, no InstallSnapshot.** All nodes of a cluster must start from the same snapshot base.
-- **No authentication or TLS** on the HTTP API. Run it only on a trusted network.
+- **No authentication or TLS.** The server listens on `127.0.0.1` only. It rejects requests with a non-local `Host` header (DNS rebinding) or any `Origin` header (cross-origin browser requests). Raft RPCs from unknown node ids are refused. Anyone with local access can still read and write the KV store. Running nodes on several machines requires authenticated RPCs (HMAC with a shared secret or mTLS) and an explicit bind address. Neither is implemented.
 - Event Grid delivers at least once and not in order. The manifest only moves forward (by index), so duplicates and reordering are harmless.
 
 ## Run locally, step by step

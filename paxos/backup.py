@@ -10,6 +10,7 @@ so the manifest never points at a blob that does not exist yet.
 import argparse
 import json
 import os
+import tempfile
 
 from raft import seed_raft_state
 from store import KVStore, write_json_atomic
@@ -24,8 +25,8 @@ class LocalSink:
 
     def put(self, name, data):
         path = os.path.join(self.root, name)
-        tmp = path + ".tmp"
-        with open(tmp, "wb") as f:
+        fd, tmp = tempfile.mkstemp(dir=self.root, suffix=".tmp")   # unique temp per call
+        with os.fdopen(fd, "wb") as f:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())

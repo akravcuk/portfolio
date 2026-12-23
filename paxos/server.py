@@ -24,6 +24,18 @@ def make_handler(store, snapshot_path):
                 return None
             return unquote(self.path[len("/kv/"):])
 
+        def parse_request(self):
+            # Anti DNS-rebinding and anti cross-origin: only local Host values, and no Origin
+            # header (browsers always send Origin on cross-origin requests).
+            if not super().parse_request():
+                return False
+            port = self.server.server_address[1]
+            host_ok = self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}")
+            if not host_ok or self.headers.get("Origin") is not None:
+                self._send(403)
+                return False
+            return True
+
         def _send(self, code, body=b""):
             self.send_response(code)
             self.send_header("Content-Length", str(len(body)))
@@ -80,6 +92,9 @@ def make_handler(store, snapshot_path):
                 return self._send(404)
             length = int(self.headers.get("Content-Length", 0))
             payload = json.loads(self.rfile.read(length))
+            sender = payload.get("candidate_id") or payload.get("leader_id")
+            if sender not in raft.peers:          # only configured cluster members may vote or replicate
+                return self._send(403)
             if self.path == "/raft/request_vote":
                 reply = raft.handle_request_vote(payload)
             else:
