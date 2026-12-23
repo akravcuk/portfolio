@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+data/
+*.tmp
+*.zip
+.venv/
+venv/
+.remember/
