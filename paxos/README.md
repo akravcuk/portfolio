@@ -6,26 +6,47 @@ Azure is an asynchronous backup and restore target, not a voting member.
 
 Stdlib only for the core. `azure-storage-blob` is needed only for the Azure backup.
 
+## The problem we solved, and how
+
+**Problem.** The Azure backup path was never verified end to end. On a clean install
+the Blob sink could not even be imported: `azure-storage-blob` was not declared in
+`functions/requirements.txt`, and the Blob tests were skipped without a real storage
+account. The Event Grid subscription also could not be created right after deploying
+the Bicep template, because Event Grid validates the function endpoint and the function
+did not exist yet.
+
+**Solution.**
+- The dependency is declared, so a fresh install gets the same packages the tests use.
+- The Blob tests run against two real backends: the Azurite emulator locally, and a
+  real storage account in Azure. Both pass all 42 tests.
+- Deployment is split into three steps: infrastructure, then function code, then the
+  Event Grid subscription. The subscription is created only after the function is live.
+- A probe blob uploaded to `backups` triggered `on_backup` once, which confirms the
+  Event Grid → Function path works.
+
 ## Architecture
 
+```mermaid
+flowchart LR
+  subgraph OnPrem["On-prem: Raft cluster (consensus lives here)"]
+    C[Client] --> L["n1 (leader)"]
+    L <--> F1[n2]
+    L <--> F2[n3]
+    L -- "snapshot" --> B["backup.py"]
+  end
+  subgraph Azure["Azure: cold backup (idle until restore)"]
+    B -- "export snapshot + manifest" --> S[("Blob container 'backups'")]
+    S -- "BlobCreated" --> E[Event Grid]
+    E --> FN["Function on_backup (logs)"]
+    S -. "manifest.json" .-> R["restore_cluster()"]
+  end
+  R -- "new 3 nodes" --> N[Restored cluster]
 ```
- On-prem cluster (3 Raft nodes)                    Azure (cold backup, nothing running)
- ┌─────────┐   ┌─────────┐   ┌─────────┐
- │ n1      │◄─►│ n2      │◄─►│ n3      │
- │ Raft    │   │ Raft    │   │ Raft    │
- │ KVStore │   │ KVStore │   │ KVStore │
- └────┬────┘   └─────────┘   └─────────┘
-      │ backup.py (export snapshot + manifest)
-      ▼
- ┌──────────────────────────────┐   BlobCreated   ┌────────────────────┐
- │ Blob container "backups"     │ ──────────────► │ Event Grid         │
- │  snapshot-<index>.json       │                 │  → Function        │
- │  manifest.json (latest)      │                 │    (logs snapshot) │
- └──────────────┬───────────────┘                 └────────────────────┘
-                │ restore_cluster(): new 3 nodes from latest snapshot
-                ▼
-        Restored cluster (on-prem or Azure)
-```
+
+Three rules to keep in mind:
+1. Writes are committed on-prem by a majority. Azure never votes.
+2. Backup is a one-way copy: on-prem snapshot → Blob.
+3. Restore is on demand: read the latest manifest and start new nodes from that snapshot.
 
 | File | Role |
 |---|---|
