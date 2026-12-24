@@ -82,10 +82,12 @@ Requirements: Python 3.11+. No other packages for the core.
 
 ```bash
 cd paxos
-python -m unittest test_stage1 test_stage2 test_stage3 test_stage4 test_stage5 test_stage6 test_stage7
+python -m unittest discover -p 'test_*.py'
 ```
 
-Expected: `Ran 31 tests ... OK`. Each run takes about 15 seconds because the tests start real clusters.
+Expected: `Ran 42 tests ... OK`. Without `AZURE_STORAGE_CONNECTION_STRING`, the 3 Blob tests in `test_stage8` are skipped: `OK (skipped=3)`. The run takes about 20 seconds because the tests start real clusters.
+
+Test files: `test_stage1`–`test_stage8` (one per build stage) and `test_security.py` (HTTP guards, Raft sender checks, snapshot races).
 
 ### 2. Start a 3-node cluster
 
@@ -180,4 +182,8 @@ Notes:
 
 ## Tests that need Azure
 
-`test_stage8.py` runs against a real storage account and is skipped unless `AZURE_STORAGE_CONNECTION_STRING` is set. It uses the container `stage8-test`, which it empties before and after each test.
+`test_stage8.py` runs against a blob service and is skipped unless `AZURE_STORAGE_CONNECTION_STRING` is set. It uses the container `stage8-test`, which it empties before and after each test.
+
+Verified against two backends, both with all 42 tests passing:
+- **Local emulator (Azurite):** start `azurite-blob --blobHost 127.0.0.1 --blobPort 10000`, then set the connection string to the emulator's standard development account (`UseDevelopmentStorage=true` in the Azurite docs).
+- **Real storage account:** the string from `az storage account show-connection-string`. Never commit it.
